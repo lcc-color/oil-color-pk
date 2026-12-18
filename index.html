@@ -756,6 +756,12 @@ function netUp(){if(!fdb)return;netN++;clearTimeout(netT);fdb.goOnline()}
 function netDown(){if(!fdb)return;netN=Math.max(0,netN-1);if(!netN){clearTimeout(netT);netT=setTimeout(()=>{if(!netN)fdb.goOffline()},3000)}}
 let inRoom=false;
 const tmo=(p,ms=8000)=>Promise.race([p,new Promise((_,rj)=>setTimeout(()=>rj(new Error('timeout')),ms))]);
+/* leaderboard, nicknames and scores go through plain HTTPS requests (REST), which don't hold one of the
+   database's limited live connections — those are kept for two-player rooms only */
+const DBU=FIREBASE_CONFIG.databaseURL;
+const rpath=p=>DBU+'/'+p.split('/').map(encodeURIComponent).join('/')+'.json';
+async function rget(p,q){const r=await tmo(fetch(rpath(p)+(q?'?'+new URLSearchParams(q):''),{cache:'no-store'}),10000);if(!r.ok)throw new Error('http '+r.status);return r.json()}
+async function rput(p,v){const r=await tmo(fetch(rpath(p),{method:'PUT',body:JSON.stringify(v)}),10000);return r.ok}
 const TS=()=>firebase.database.ServerValue.TIMESTAMP,now=()=>Date.now()+off;
 const arr=c=>c&&typeof c==='object'&&c[0]!=null?[+c[0],+c[1],+c[2]]:null;
 const sumRes=p=>Object.values((p&&p.res)||{}).reduce((a,r)=>a+((r&&r.s)||0),0);
@@ -769,10 +775,11 @@ function showLobby(wait){$('lobby').classList.add('on');$('lobMain').hidden=!!wa
 const devId=(()=>{let d;try{d=localStorage.getItem('oilDev')}catch(e){}if(!d){d='d'+Math.random().toString(36).slice(2,12)+Date.now().toString(36);try{localStorage.setItem('oilDev',d)}catch(e){}}return d})();
 const nameKey=n=>String(n).trim().toLowerCase().replace(/\s+/g,' ').replace(/[.#$\[\]\/%]/g,c=>'%'+c.charCodeAt(0).toString(16));
 let myName=null;
-async function claimName(n,ms=6000){
- if(!fdb)return true;
- netUp();try{const res=await tmo(fdb.ref('names/'+nameKey(n)).transaction(cur=>{if(cur===null)return{name:n,owner:devId,at:Date.now()};return},undefined,false),ms);
-  const v=res.snapshot.val();if(v&&v.owner===devId){myName=n;return true}return false}catch(e){return null}finally{netDown()}}
+async function claimName(n){
+ const k=nameKey(n);
+ try{const cur=await rget('names/'+k);if(cur&&cur.owner!==devId)return false;
+  if(!cur&&!await rput('names/'+k,{name:n,owner:devId,at:Date.now()})){const c2=await rget('names/'+k);if(!(c2&&c2.owner===devId))return false}
+  myName=n;return true}catch(e){return null}}
 async function getNickChecked(){
  const raw=$('nick').value.trim().replace(/\s+/g,' ');if(!raw){lobErr('先輸入暱稱');$('nick').focus();return null}
  const n=raw.slice(0,10);if(myName&&nameKey(myName)===nameKey(n)){lobErr('');return n}
@@ -783,12 +790,13 @@ async function getNickChecked(){
 let netBusy=false;
 function dayKey(){return new Date(Date.now()+8*36e5).toISOString().slice(0,10).replace(/-/g,'')}
 const lbUpd=score=>c=>c?{name:myName,best:Math.max(c.best||0,score),games:(c.games||0)+1,at:c.best>=score?c.at:Date.now()}:{name:myName,best:score,games:1,at:Date.now()};
-async function rankIn(path,k){const me=(await tmo(fdb.ref(path+'/'+k).get())).val();const above=await tmo(fdb.ref(path).orderByChild('best').startAt(me.best+1).limitToFirst(RANKCAP).get());let n=0;above.forEach(()=>{n++});return{best:me.best,rank:n+1}}
+async function rankIn(path,k){const me=await rget(path+'/'+k);const above=await rget(path,{orderBy:'"best"',startAt:me.best+1,limitToFirst:RANKCAP});return{best:me.best,rank:Object.keys(above||{}).length+1}}
+async function bump(path,score){const c=await rget(path).catch(()=>null);if(!await rput(path,lbUpd(score)(c)))throw new Error('write')}
 async function submitScore(score){
- if(!fdb||!myName||!(score>0))return null;const k=nameKey(myName),dp='lbd/'+dayKey();
- netUp();try{await tmo(Promise.all([fdb.ref('lb/'+k).transaction(lbUpd(score)),fdb.ref(dp+'/'+k).transaction(lbUpd(score))]),10000);
+ if(!myName||!(score>0))return null;const k=nameKey(myName),dp='lbd/'+dayKey();
+ try{await Promise.all([bump('lb/'+k,score),bump(dp+'/'+k,score).catch(()=>null)]);
   const [a,d]=await Promise.all([rankIn('lb',k),rankIn(dp,k).catch(()=>null)]);
-  return{best:a.best,rank:a.rank,newBest:score>=a.best,day:d}}catch(e){return null}finally{netDown()}}
+  return{best:a.best,rank:a.rank,newBest:score>=a.best,day:d}}catch(e){return null}}
 function lbLine(el,r_,score){if(!r_){el.textContent='';return}
  const rk=n=>n>RANKCAP?`${RANKCAP} 名以外`:`第 ${n} 名`;
  const day=r_.day?`今日${rk(r_.day.rank)} · `:'';
@@ -799,7 +807,6 @@ const LBPAGE=100,RANKCAP=2000;let lbSt=null;
 function lbPath(){return lbTab==='day'?'lbd/'+dayKey():'lb'}
 function openLB(){
  audio();sClick();$('lbov').classList.add('on');$('lbList').innerHTML='';$('lbMine').textContent='';$('lbCount').textContent='';$('lbMe').hidden=true;
- if(!fdb){$('lbMsg').textContent='連線中，請稍候…';fbReady.then(ok_=>{if(!$('lbov').classList.contains('on'))return;if(ok_)openLB();else $('lbMsg').textContent='目前連不上排行榜伺服器（可能是網路限制），請稍後再試。'});return}
  $('tabDay').classList.toggle('on',lbTab==='day');$('tabAll').classList.toggle('on',lbTab!=='day');
  $('lbCap').textContent=lbTab==='day'?'今天（台灣時間 0 點起）每個人的最高分 · 滿分 700':'每個人的最高分 · 單人和雙人都算 · 滿分 700';
  lbSt={path:lbPath(),rows:[],cur:null,end:false,busy:false,id:Math.random()};
@@ -808,13 +815,16 @@ function openLB(){
 }
 async function lbMore(first){
  const st=lbSt;if(!st||st.end||st.busy)return;st.busy=true;
- let q=fdb.ref(st.path).orderByChild('best');q=st.cur?q.endBefore(st.cur.best,st.cur.key).limitToLast(LBPAGE):q.limitToLast(LBPAGE);
- let got=[];netUp();
- try{const snap=await tmo(q.get(),12000);snap.forEach(c=>{const v=c.val();if(v&&typeof v.best==='number')got.push({k:c.key,v})})}
- catch(e){st.busy=false;netDown();if(lbSt===st){$('lbMsg').textContent=first?'目前同時在線的人太多，排行榜暫時讀不到，請稍後再試。':'';lbSentinel()}return}
- netDown();if(lbSt!==st)return;
- got.sort((a,b)=>b.v.best-a.v.best||(a.k<b.k?1:-1));
- if(got.length<LBPAGE)st.end=true;if(got.length)st.cur={best:got[got.length-1].v.best,key:got[got.length-1].k};
+ /* REST has no endBefore(value,key): ask for everything up to the last score shown, plus the ties already shown, and skip those */
+ const seen=st.cur?st.rows.filter(r=>r.best===st.cur.best).length:0,lim=LBPAGE+seen;
+ let got=[];
+ try{const o=await rget(st.path,st.cur?{orderBy:'"best"',endAt:st.cur.best,limitToLast:lim}:{orderBy:'"best"',limitToLast:lim});
+  for(const k in o||{}){const v=o[k];if(v&&typeof v.best==='number')got.push({k,v})}}
+ catch(e){st.busy=false;if(lbSt===st){$('lbMsg').textContent=first?'排行榜暫時讀不到，請檢查網路後再試一次。':'';lbSentinel()}return}
+ if(lbSt!==st)return;
+ const n0=got.length;got.sort((a,b)=>b.v.best-a.v.best||(a.k<b.k?1:-1));
+ if(st.cur){const done_=new Set(st.rows.filter(r=>r.best===st.cur.best).map(r=>r.k));got=got.filter(g=>!done_.has(g.k))}
+ if(n0<lim)st.end=true;if(got.length)st.cur={best:got[got.length-1].v.best,key:got[got.length-1].k};else st.end=true;
  const pos=got.filter(g=>g.v.best>0);if(pos.length<got.length)st.end=true;
  const mine=nameKey(myName||$('nick').value||'');let html='';
  for(const g of pos){const n=st.rows.length,prev=st.rows[n-1];const rank=prev&&prev.best===g.v.best?prev.rank:n+1;st.rows.push({best:g.v.best,rank,k:g.k});
@@ -829,12 +839,12 @@ function lbSentinel(){const st=lbSt;if(!st||st.end)return;$('lbList').insertAdja
 $('lbList').addEventListener('scroll',()=>{const e=$('lbList');if(e.scrollTop+e.clientHeight>e.scrollHeight-200)lbMore()},{passive:true});
 $('lbList').addEventListener('click',ev=>{if(ev.target.closest('li.more'))lbMore()});
 $('lbMe').onclick=async()=>{sClick();const el=$('lbList').querySelector('li.me');if(el){el.scrollIntoView({block:'center',behavior:reduce?'auto':'smooth'});return}
- const mine=nameKey(myName||$('nick').value||''),st=lbSt;if(!mine||!st)return;$('lbMine').textContent='查詢你的名次中…';netUp();
- try{const me=(await tmo(fdb.ref(st.path+'/'+mine).get())).val();if(lbSt!==st)return;
+ const mine=nameKey(myName||$('nick').value||''),st=lbSt;if(!mine||!st)return;$('lbMine').textContent='查詢你的名次中…';
+ try{const me=await rget(st.path+'/'+mine);if(lbSt!==st)return;
   if(!me||!(me.best>0)){$('lbMine').textContent=lbTab==='day'?'你今天還沒有上榜，玩一局就會出現！':'你還沒有上榜，玩一局就會出現！';return}
   const r=await rankIn(st.path,mine);if(lbSt!==st)return;
   $('lbMine').textContent=r.rank>RANKCAP?`你的最高分 ${me.best} 分 · 排名 ${RANKCAP} 名以外`:`你的最高分 ${me.best} 分 · 第 ${r.rank} 名`}
- catch(e){$('lbMine').textContent='查詢失敗，請稍後再試。'}finally{netDown()}};
+ catch(e){$('lbMine').textContent='查詢失敗，請稍後再試。'}};
 function closeLB(){sClick();$('lbov').classList.remove('on');lbSt=null}
 
 async function newCode(){let c,tries=0;do{c=String(1000+Math.floor(Math.random()*9000));tries++}while((await tmo(fdb.ref('rooms/'+c).get())).exists()&&tries<8);return c}
@@ -983,8 +993,8 @@ function finish(){
  $('hist').innerHTML=hist.map((h,k)=>`<div><i><b style="background:${rgb(h.t)}"></b><b style="background:${rgb(h.c)}"></b></i>${esc(names[k]||'')} ${h.s}</div>`).join('');
  $('ov').classList.add('on');ui();
  const sc=total;if(!(sc>0)){$('lbNote').textContent='0 分不列入排行榜'}
- else if(fdb&&(netBusy||!myName)){$('lbNote').textContent='暱稱沒有登記成功（線上人數太多或暱稱已被使用），這局沒有登上排行榜'}
- else{$('lbNote').textContent=fdb?'送出分數到排行榜…':'';submitScore(sc).then(x=>{lbLine($('lbNote'),x,sc);if(!x&&fdb)$('lbNote').textContent='目前同時在線的人太多，這局沒有登上排行榜，請稍後再試'})}
+ else if(netBusy||!myName){$('lbNote').textContent='暱稱沒有登記成功（線上人數太多或暱稱已被使用），這局沒有登上排行榜'}
+ else{$('lbNote').textContent='送出分數到排行榜…';submitScore(sc).then(x=>{lbLine($('lbNote'),x,sc);if(!x)$('lbNote').textContent='網路不穩，這局沒有登上排行榜，請稍後再試'})}
 }
 /* keep the page from zooming: double taps on the tubes and pinches would otherwise zoom and make stirring pan the page */
 ['gesturestart','gesturechange'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
@@ -1000,10 +1010,9 @@ $('solo').onclick=async()=>{audio();sClick();
  const n=raw.slice(0,10);
  if(!(myName&&nameKey(myName)===nameKey(n))){
   myName=null;netBusy=false;
-  if(fdb){lobErr('確認暱稱中…');const r_=await claimName(n,4000);
-   if(r_===false){lobErr(`「${n}」已經有人用了，換一個暱稱吧`);$('nick').focus();$('nick').select();return}
-   netBusy=r_===null}
-  else fbReady.then(ok_=>{if(ok_&&!myName)claimName(n,6000)});
+  lobErr('確認暱稱中…');const r_=await claimName(n);
+  if(r_===false){lobErr(`「${n}」已經有人用了，換一個暱稱吧`);$('nick').focus();$('nick').select();return}
+  netBusy=r_===null;
  }
  lobErr('');try{localStorage.setItem('oilNick',n)}catch(e){}startSolo()};
 $('match').onclick=()=>{audio();sClick();matchRoom()};
