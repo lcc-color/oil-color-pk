@@ -288,6 +288,9 @@ body.pk .stats{display:none}
 #lbList .n{font:600 15px "Noto Serif TC",serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #lbList b{font:900 18px "Noto Serif TC",serif}
 #lbList li.me{background:var(--soft);border-radius:10px}
+#lbList li.more{display:block;text-align:center;color:var(--mut);font-size:13px;border-bottom:0;padding:14px}
+#lbMine{margin-top:10px;padding:10px 14px;border-radius:10px;background:var(--soft);font-size:14px;text-align:left}
+#lbMine:empty{display:none}
 #lbList li.me .n::after{content:"（你）";font:400 12px "Noto Sans TC";color:var(--mut)}
 .btns.one{grid-template-columns:1fr}
 .lbbar{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:12px;color:var(--mut);min-height:30px}
@@ -302,6 +305,7 @@ body.pk .stats{display:none}
   <div class="lbtabs"><button id="tabDay" class="on">今日</button><button id="tabAll">總榜</button></div>
   <div class="lbbar"><span id="lbCount"></span><button id="lbMe" hidden>跳到我的名次</button></div>
   <ol id="lbList"></ol>
+  <div id="lbMine"></div>
   <p class="note" id="lbMsg"></p>
   <div class="btns one"><button id="lbClose">關閉</button></div>
 </div></div>
@@ -779,34 +783,59 @@ async function getNickChecked(){
 let netBusy=false;
 function dayKey(){return new Date(Date.now()+8*36e5).toISOString().slice(0,10).replace(/-/g,'')}
 const lbUpd=score=>c=>c?{name:myName,best:Math.max(c.best||0,score),games:(c.games||0)+1,at:c.best>=score?c.at:Date.now()}:{name:myName,best:score,games:1,at:Date.now()};
-async function rankIn(path,k){const me=(await tmo(fdb.ref(path+'/'+k).get())).val();const above=await tmo(fdb.ref(path).orderByChild('best').startAt(me.best+1).get());let n=0;above.forEach(()=>{n++});return{best:me.best,rank:n+1}}
+async function rankIn(path,k){const me=(await tmo(fdb.ref(path+'/'+k).get())).val();const above=await tmo(fdb.ref(path).orderByChild('best').startAt(me.best+1).limitToFirst(RANKCAP).get());let n=0;above.forEach(()=>{n++});return{best:me.best,rank:n+1}}
 async function submitScore(score){
  if(!fdb||!myName||!(score>0))return null;const k=nameKey(myName),dp='lbd/'+dayKey();
  netUp();try{await tmo(Promise.all([fdb.ref('lb/'+k).transaction(lbUpd(score)),fdb.ref(dp+'/'+k).transaction(lbUpd(score))]),10000);
   const [a,d]=await Promise.all([rankIn('lb',k),rankIn(dp,k).catch(()=>null)]);
   return{best:a.best,rank:a.rank,newBest:score>=a.best,day:d}}catch(e){return null}finally{netDown()}}
 function lbLine(el,r_,score){if(!r_){el.textContent='';return}
- const day=r_.day?`今日第 ${r_.day.rank} 名 · `:'';
- el.textContent=r_.newBest&&score===r_.best?`這局 ${score} 分，刷新你的最高分！${day}總榜第 ${r_.rank} 名`:`這局 ${score} 分 · ${day}總榜第 ${r_.rank} 名（最高 ${r_.best}）`}
+ const rk=n=>n>RANKCAP?`${RANKCAP} 名以外`:`第 ${n} 名`;
+ const day=r_.day?`今日${rk(r_.day.rank)} · `:'';
+ el.textContent=r_.newBest&&score===r_.best?`這局 ${score} 分，刷新你的最高分！${day}總榜${rk(r_.rank)}`:`這局 ${score} 分 · ${day}總榜${rk(r_.rank)}（最高 ${r_.best}）`}
 let lbTab='day';
-let lbQ=null;
+/* leaderboard is loaded 100 at a time (best first); more pages load as you scroll, so it stays fast with any number of players */
+const LBPAGE=100,RANKCAP=2000;let lbSt=null;
+function lbPath(){return lbTab==='day'?'lbd/'+dayKey():'lb'}
 function openLB(){
- audio();sClick();$('lbov').classList.add('on');$('lbList').innerHTML='';
+ audio();sClick();$('lbov').classList.add('on');$('lbList').innerHTML='';$('lbMine').textContent='';$('lbCount').textContent='';$('lbMe').hidden=true;
  if(!fdb){$('lbMsg').textContent='連線中，請稍候…';fbReady.then(ok_=>{if(!$('lbov').classList.contains('on'))return;if(ok_)openLB();else $('lbMsg').textContent='目前連不上排行榜伺服器（可能是網路限制），請稍後再試。'});return}
- $('lbMsg').textContent='讀取中…';setTimeout(()=>{if($('lbMsg').textContent==='讀取中…'&&$('lbov').classList.contains('on'))$('lbMsg').textContent='目前同時在線的人太多，排行榜暫時讀不到，請稍後再試。'},8000);
  $('tabDay').classList.toggle('on',lbTab==='day');$('tabAll').classList.toggle('on',lbTab!=='day');
  $('lbCap').textContent=lbTab==='day'?'今天（台灣時間 0 點起）每個人的最高分 · 滿分 700':'每個人的最高分 · 單人和雙人都算 · 滿分 700';
- if(lbQ){lbQ.off();lbQ=null;netDown()}netUp();lbQ=fdb.ref(lbTab==='day'?'lbd/'+dayKey():'lb');
- lbQ.on('value',snap=>{const arr=[];snap.forEach(c=>{const v=c.val();if(v&&typeof v.best==='number'&&v.best>0)arr.push(v)});
-  arr.sort((a,b)=>b.best-a.best||(a.at||0)-(b.at||0));
-  const mine=nameKey(myName||$('nick').value||'');let rank=0,prev=null;
-  $('lbList').innerHTML=arr.map((v,i)=>{if(v.best!==prev){rank=i+1;prev=v.best}
-   return`<li class="${nameKey(v.name)===mine&&mine?'me':''}"><span class="r">${rank}</span><span class="n">${esc(v.name)}</span><b>${v.best|0}</b></li>`}).join('');
-  $('lbMsg').textContent=arr.length?'':(lbTab==='day'?'今天還沒有人上榜，快來搶今日第一！':'還沒有人上榜，快來搶第一名！');
-  $('lbCount').textContent=arr.length?`共 ${arr.length} 人`:'';const meEl=$('lbList').querySelector('li.me');$('lbMe').hidden=!meEl},()=>{$('lbMsg').textContent='讀取失敗，請稍後再試。'});
+ lbSt={path:lbPath(),rows:[],cur:null,end:false,busy:false,id:Math.random()};
+ $('lbMsg').textContent='讀取中…';lbMore(true);
+ const mine=nameKey(myName||$('nick').value||'');$('lbMe').hidden=!mine;
 }
-$('lbMe').onclick=()=>{const el=$('lbList').querySelector('li.me');if(el){sClick();el.scrollIntoView({block:'center',behavior:reduce?'auto':'smooth'})}};
-function closeLB(){sClick();$('lbov').classList.remove('on');if(lbQ){lbQ.off();lbQ=null;netDown()}}
+async function lbMore(first){
+ const st=lbSt;if(!st||st.end||st.busy)return;st.busy=true;
+ let q=fdb.ref(st.path).orderByChild('best');q=st.cur?q.endBefore(st.cur.best,st.cur.key).limitToLast(LBPAGE):q.limitToLast(LBPAGE);
+ let got=[];netUp();
+ try{const snap=await tmo(q.get(),12000);snap.forEach(c=>{const v=c.val();if(v&&typeof v.best==='number')got.push({k:c.key,v})})}
+ catch(e){st.busy=false;netDown();if(lbSt===st){$('lbMsg').textContent=first?'目前同時在線的人太多，排行榜暫時讀不到，請稍後再試。':'';lbSentinel()}return}
+ netDown();if(lbSt!==st)return;
+ got.sort((a,b)=>b.v.best-a.v.best||(a.k<b.k?1:-1));
+ if(got.length<LBPAGE)st.end=true;if(got.length)st.cur={best:got[got.length-1].v.best,key:got[got.length-1].k};
+ const pos=got.filter(g=>g.v.best>0);if(pos.length<got.length)st.end=true;
+ const mine=nameKey(myName||$('nick').value||'');let html='';
+ for(const g of pos){const n=st.rows.length,prev=st.rows[n-1];const rank=prev&&prev.best===g.v.best?prev.rank:n+1;st.rows.push({best:g.v.best,rank,k:g.k});
+  html+=`<li class="${g.k===mine&&mine?'me':''}"><span class="r">${rank}</span><span class="n">${esc(g.v.name)}</span><b>${g.v.best|0}</b></li>`}
+ const old=$('lbList').querySelector('li.more');if(old)old.remove();
+ $('lbList').insertAdjacentHTML('beforeend',html);
+ $('lbMsg').textContent=st.rows.length?'':(lbTab==='day'?'今天還沒有人上榜，快來搶今日第一！':'還沒有人上榜，快來搶第一名！');
+ $('lbCount').textContent=st.rows.length?`已載入前 ${st.rows.length} 名`:'';
+ st.busy=false;lbSentinel();
+}
+function lbSentinel(){const st=lbSt;if(!st||st.end)return;$('lbList').insertAdjacentHTML('beforeend','<li class="more">往下滑載入更多…</li>')}
+$('lbList').addEventListener('scroll',()=>{const e=$('lbList');if(e.scrollTop+e.clientHeight>e.scrollHeight-200)lbMore()},{passive:true});
+$('lbList').addEventListener('click',ev=>{if(ev.target.closest('li.more'))lbMore()});
+$('lbMe').onclick=async()=>{sClick();const el=$('lbList').querySelector('li.me');if(el){el.scrollIntoView({block:'center',behavior:reduce?'auto':'smooth'});return}
+ const mine=nameKey(myName||$('nick').value||''),st=lbSt;if(!mine||!st)return;$('lbMine').textContent='查詢你的名次中…';netUp();
+ try{const me=(await tmo(fdb.ref(st.path+'/'+mine).get())).val();if(lbSt!==st)return;
+  if(!me||!(me.best>0)){$('lbMine').textContent=lbTab==='day'?'你今天還沒有上榜，玩一局就會出現！':'你還沒有上榜，玩一局就會出現！';return}
+  const r=await rankIn(st.path,mine);if(lbSt!==st)return;
+  $('lbMine').textContent=r.rank>RANKCAP?`你的最高分 ${me.best} 分 · 排名 ${RANKCAP} 名以外`:`你的最高分 ${me.best} 分 · 第 ${r.rank} 名`}
+ catch(e){$('lbMine').textContent='查詢失敗，請稍後再試。'}finally{netDown()}};
+function closeLB(){sClick();$('lbov').classList.remove('on');lbSt=null}
 
 async function newCode(){let c,tries=0;do{c=String(1000+Math.floor(Math.random()*9000));tries++}while((await tmo(fdb.ref('rooms/'+c).get())).exists()&&tries<8);return c}
 async function makeRoom(c,name,mm){await tmo(fdb.ref('rooms/'+c).set({host:uid,seed:Math.random()*1e9|0,state:'waiting',round:0,created:TS(),mm:!!mm,players:{[uid]:{name,online:true,drops:0}}}))}
