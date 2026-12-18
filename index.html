@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>油畫調色 PK</title>
-<meta name="claude:search" content="一個像在畫油畫的調色遊戲：從十二支顏料管擠出有厚度的油畫顏料到木頭調色盤上，用手指當刮刀推開、拌勻，再用畫筆畫到亞麻畫布上，看跟參考色有多接近。顏料有光澤與筆毛紋理。每局五筆，完成一幅抽象畫並計分。可以建立房間和朋友雙人連線對戰，比誰調得準。白色藝廊般的簡潔畫面。">
+<meta name="claude:search" content="一個像在畫油畫的調色遊戲：從十二支顏料管擠出有厚度的油畫顏料到木頭調色盤上，用手指當刮刀推開、拌勻，再用畫筆畫到亞麻畫布上，看跟參考色有多接近。顏料有光澤與筆毛紋理。每局七筆，完成一幅抽象畫並計分。可以建立房間和朋友雙人連線對戰，比誰調得準。白色藝廊般的簡潔畫面。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;600;900&family=Noto+Sans+TC:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
@@ -139,7 +139,7 @@ body.pk .stats{display:none}
     <h1>油畫調色</h1>
   </div>
   <div class="stats">
-    <div>筆<b id="rnd">1／5</b></div>
+    <div>筆<b id="rnd">1／7</b></div>
     <div>總分<b id="tot">0</b></div>
     <div id="bestBox">最高<b id="best">—</b></div>
   </div>
@@ -190,6 +190,7 @@ body.pk .stats{display:none}
 .card img{display:block;width:100%;max-height:34dvh;object-fit:contain;margin:16px 0;box-shadow:2px 3px 0 #d9d3ca,0 14px 30px rgba(0,0,0,.12)}
 .big{font:900 52px/1 "Noto Serif TC",serif}
 .hist{display:flex;justify-content:center;gap:12px;margin:4px 0 24px;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+.hist>*{flex:0 0 calc(25% - 9px);text-align:center;white-space:nowrap}
 .hist i{display:flex;width:38px;height:38px;border-radius:50%;overflow:hidden;margin:0 auto 3px;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .hist i b{flex:1}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -200,7 +201,7 @@ body.pk .stats{display:none}
 </style>
 <div class="ov" id="ov"><div class="card">
   <h2 id="ovT">完成</h2>
-  <div class="cap">五筆總分 · 滿分 500</div>
+  <div class="cap">七筆總分 · 滿分 700</div>
   <div class="big" id="ovS"></div>
   <img id="ovImg" alt="你畫的作品">
   <div class="hist" id="hist"></div>
@@ -263,7 +264,7 @@ body.pk .stats{display:none}
 
 <div class="ov" id="pkov"><div class="card pk-wide">
   <h2 id="pkT"></h2>
-  <div class="cap">五筆總分 · 滿分 500</div>
+  <div class="cap">七筆總分 · 滿分 700</div>
   <div class="duo">
     <div id="pkMe"><b id="pkMeN"></b><div class="big" id="pkMeS"></div><img id="pkMeImg" alt="你的作品"></div>
     <div id="pkOp"><b id="pkOpN"></b><div class="big" id="pkOpS"></div><img id="pkOpImg" alt="對手的作品"></div>
@@ -297,7 +298,7 @@ body.pk .stats{display:none}
 </style>
 <div class="ov" id="lbov"><div class="card lbc">
   <h2>排行榜</h2>
-  <div class="cap" id="lbCap">每個人的最高分 · 單人和雙人都算 · 滿分 500</div>
+  <div class="cap" id="lbCap">每個人的最高分 · 單人和雙人都算 · 滿分 700</div>
   <div class="lbtabs"><button id="tabDay" class="on">今日</button><button id="tabAll">總榜</button></div>
   <div class="lbbar"><span id="lbCount"></span><button id="lbMe" hidden>跳到我的名次</button></div>
   <ol id="lbList"></ol>
@@ -318,7 +319,7 @@ const P=[
  {n:'象牙黑',k:'PBk9',c:[30,28,30]}
 ];
 P.forEach(p=>p.l=p.c.map(Math.log));
-const R=5,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,DPR=Math.min(2,devicePixelRatio||1);
+const R=7,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,DPR=Math.min(2,devicePixelRatio||1);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 
 /* ---------- noise ---------- */
@@ -676,7 +677,7 @@ function genAll(seed){
  const rnd=mul(seed),out=[],nm=[],picked=[];
  const kOf=r=>r.filter(x=>x).length;
  for(let r=1;r<=R;r++){
-  const cands=POOL.filter(([n,rec])=>{const k=kOf(rec);return(r<=2?k===2:r===3?k<=3&&k>=2:k>=3)&&!picked.includes(n)});
+  const cands=POOL.filter(([n,rec])=>{const k=kOf(rec);return(r<=2?k===2:r<=4?k<=3&&k>=2:k>=3)&&!picked.includes(n)});
   let cand=null;
   for(let tr=0;tr<60;tr++){const c=cands[Math.floor(rnd()*cands.length)];const L=lab(mixCounts(c[1]));
    if(tr<50&&out.some(o=>{const q=lab(o);return Math.hypot(q[0]-L[0],q[1]-L[1],q[2]-L[2])<28}))continue;cand=c;break}
@@ -790,7 +791,7 @@ function openLB(){
  if(!fdb){$('lbMsg').textContent='連線中，請稍候…';fbReady.then(ok_=>{if(!$('lbov').classList.contains('on'))return;if(ok_)openLB();else $('lbMsg').textContent='目前連不上排行榜伺服器（可能是網路限制），請稍後再試。'});return}
  $('lbMsg').textContent='讀取中…';setTimeout(()=>{if($('lbMsg').textContent==='讀取中…'&&$('lbov').classList.contains('on'))$('lbMsg').textContent='目前同時在線的人太多，排行榜暫時讀不到，請稍後再試。'},8000);
  $('tabDay').classList.toggle('on',lbTab==='day');$('tabAll').classList.toggle('on',lbTab!=='day');
- $('lbCap').textContent=lbTab==='day'?'今天（台灣時間 0 點起）每個人的最高分 · 滿分 500':'每個人的最高分 · 單人和雙人都算 · 滿分 500';
+ $('lbCap').textContent=lbTab==='day'?'今天（台灣時間 0 點起）每個人的最高分 · 滿分 700':'每個人的最高分 · 單人和雙人都算 · 滿分 700';
  if(lbQ){lbQ.off();lbQ=null;netDown()}netUp();lbQ=fdb.ref(lbTab==='day'?'lbd/'+dayKey():'lb');
  lbQ.on('value',snap=>{const arr=[];snap.forEach(c=>{const v=c.val();if(v&&typeof v.best==='number'&&v.best>0)arr.push(v)});
   arr.sort((a,b)=>b.best-a.best||(a.at||0)-(b.at||0));
