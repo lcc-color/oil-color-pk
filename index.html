@@ -302,7 +302,7 @@ body.pk .stats{display:none}
 <div class="ov" id="lbov"><div class="card lbc">
   <h2>排行榜</h2>
   <div class="cap" id="lbCap">每個人的最高分 · 單人和雙人都算 · 滿分 800</div>
-  <div class="lbtabs"><button id="tabDay" class="on">今日</button><button id="tabAll">總榜</button></div>
+  <div class="lbtabs"><button id="tabDay" class="on">今日</button><button id="tabAll">本週</button></div>
   <div class="lbbar"><span id="lbCount"></span><button id="lbMe" hidden>跳到我的名次</button></div>
   <ol id="lbList"></ol>
   <div id="lbMine"></div>
@@ -788,27 +788,28 @@ async function getNickChecked(){
  netBusy=r_===null;
  lobErr('');try{localStorage.setItem('oilNick',n)}catch(e){}return n}
 let netBusy=false;
+function weekKey(){const t=Date.now()+8*36e5,dow=(new Date(t).getUTCDay()+6)%7;return new Date(t-dow*864e5).toISOString().slice(0,10).replace(/-/g,'')}
 function dayKey(){return new Date(Date.now()+8*36e5).toISOString().slice(0,10).replace(/-/g,'')}
 const lbUpd=score=>c=>c?{name:myName,best:Math.max(c.best||0,score),games:(c.games||0)+1,at:c.best>=score?c.at:Date.now()}:{name:myName,best:score,games:1,at:Date.now()};
 async function rankIn(path,k){const me=await rget(path+'/'+k);const above=await rget(path,{orderBy:'"best"',startAt:me.best+1,limitToFirst:RANKCAP});return{best:me.best,rank:Object.keys(above||{}).length+1}}
 async function bump(path,score){const c=await rget(path).catch(()=>null);if(!await rput(path,lbUpd(score)(c)))throw new Error('write')}
 async function submitScore(score){
- if(!myName||!(score>0))return null;const k=nameKey(myName),dp='lbd/'+dayKey();
- try{await Promise.all([bump('lb/'+k,score),bump(dp+'/'+k,score).catch(()=>null)]);
-  const [a,d]=await Promise.all([rankIn('lb',k),rankIn(dp,k).catch(()=>null)]);
+ if(!myName||!(score>0))return null;const k=nameKey(myName),dp='lbd/'+dayKey(),wp='lbw/'+weekKey();
+ try{await Promise.all([bump(wp+'/'+k,score),bump(dp+'/'+k,score).catch(()=>null)]);
+  const [a,d]=await Promise.all([rankIn(wp,k),rankIn(dp,k).catch(()=>null)]);
   return{best:a.best,rank:a.rank,newBest:score>=a.best,day:d}}catch(e){return null}}
 function lbLine(el,r_,score){if(!r_){el.textContent='';return}
  const rk=n=>n>RANKCAP?`${RANKCAP} 名以外`:`第 ${n} 名`;
  const day=r_.day?`今日${rk(r_.day.rank)} · `:'';
- el.textContent=r_.newBest&&score===r_.best?`這局 ${score} 分，刷新你的最高分！${day}總榜${rk(r_.rank)}`:`這局 ${score} 分 · ${day}總榜${rk(r_.rank)}（最高 ${r_.best}）`}
+ el.textContent=r_.newBest&&score===r_.best?`這局 ${score} 分，刷新你本週最高分！${day}本週${rk(r_.rank)}`:`這局 ${score} 分 · ${day}本週${rk(r_.rank)}（本週最高 ${r_.best}）`}
 let lbTab='day';
 /* leaderboard is loaded 100 at a time (best first); more pages load as you scroll, so it stays fast with any number of players */
 const LBPAGE=100,RANKCAP=2000;let lbSt=null;
-function lbPath(){return lbTab==='day'?'lbd/'+dayKey():'lb'}
+function lbPath(){return lbTab==='day'?'lbd/'+dayKey():'lbw/'+weekKey()}
 function openLB(){
  audio();sClick();$('lbov').classList.add('on');$('lbList').innerHTML='';$('lbMine').textContent='';$('lbCount').textContent='';$('lbMe').hidden=true;
  $('tabDay').classList.toggle('on',lbTab==='day');$('tabAll').classList.toggle('on',lbTab!=='day');
- $('lbCap').textContent=lbTab==='day'?'今天（台灣時間 0 點起）每個人的最高分 · 滿分 800':'每個人的最高分 · 單人和雙人都算 · 滿分 800';
+ $('lbCap').textContent=lbTab==='day'?'今天（台灣時間 0 點起）每個人的最高分 · 滿分 800':'本週（每週一 0 點起）每個人的最高分 · 滿分 800';
  lbSt={path:lbPath(),rows:[],cur:null,end:false,busy:false,id:Math.random()};
  $('lbMsg').textContent='讀取中…';lbMore(true);
  const mine=nameKey(myName||$('nick').value||'');$('lbMe').hidden=!mine;
@@ -831,7 +832,7 @@ async function lbMore(first){
   html+=`<li class="${g.k===mine&&mine?'me':''}"><span class="r">${rank}</span><span class="n">${esc(g.v.name)}</span><b>${g.v.best|0}</b></li>`}
  const old=$('lbList').querySelector('li.more');if(old)old.remove();
  $('lbList').insertAdjacentHTML('beforeend',html);
- $('lbMsg').textContent=st.rows.length?'':(lbTab==='day'?'今天還沒有人上榜，快來搶今日第一！':'還沒有人上榜，快來搶第一名！');
+ $('lbMsg').textContent=st.rows.length?'':(lbTab==='day'?'今天還沒有人上榜，快來搶今日第一！':'本週還沒有人上榜，快來搶第一名！');
  $('lbCount').textContent=st.rows.length?`已載入前 ${st.rows.length} 名`:'';
  st.busy=false;lbSentinel();
 }
@@ -841,7 +842,7 @@ $('lbList').addEventListener('click',ev=>{if(ev.target.closest('li.more'))lbMore
 $('lbMe').onclick=async()=>{sClick();const el=$('lbList').querySelector('li.me');if(el){el.scrollIntoView({block:'center',behavior:reduce?'auto':'smooth'});return}
  const mine=nameKey(myName||$('nick').value||''),st=lbSt;if(!mine||!st)return;$('lbMine').textContent='查詢你的名次中…';
  try{const me=await rget(st.path+'/'+mine);if(lbSt!==st)return;
-  if(!me||!(me.best>0)){$('lbMine').textContent=lbTab==='day'?'你今天還沒有上榜，玩一局就會出現！':'你還沒有上榜，玩一局就會出現！';return}
+  if(!me||!(me.best>0)){$('lbMine').textContent=lbTab==='day'?'你今天還沒有上榜，玩一局就會出現！':'你本週還沒有上榜，玩一局就會出現！';return}
   const r=await rankIn(st.path,mine);if(lbSt!==st)return;
   $('lbMine').textContent=r.rank>RANKCAP?`你的最高分 ${me.best} 分 · 排名 ${RANKCAP} 名以外`:`你的最高分 ${me.best} 分 · 第 ${r.rank} 名`}
  catch(e){$('lbMine').textContent='查詢失敗，請稍後再試。'}};
