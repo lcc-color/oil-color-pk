@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>油畫調色 PK</title>
-<meta name="claude:search" content="一個像在畫油畫的調色遊戲：從十二支顏料管擠出有厚度的油畫顏料到木頭調色盤上，用手指當刮刀推開、拌勻，再用畫筆畫到亞麻畫布上，看跟參考色有多接近。顏料有光澤與筆毛紋理。每局七筆，完成一幅抽象畫並計分。可以建立房間和朋友雙人連線對戰，比誰調得準。白色藝廊般的簡潔畫面。">
+<meta name="claude:search" content="一個像在畫油畫的調色遊戲：從十二支顏料管擠出有厚度的油畫顏料到木頭調色盤上，用手指當刮刀推開、拌勻，再用畫筆畫到亞麻畫布上，看跟參考色有多接近。顏料有光澤與筆毛紋理。每局八筆，完成一幅抽象畫並計分。可以建立房間和朋友雙人連線對戰，比誰調得準。白色藝廊般的簡潔畫面。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;600;900&family=Noto+Sans+TC:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
@@ -139,7 +139,7 @@ body.pk .stats{display:none}
     <h1>油畫調色</h1>
   </div>
   <div class="stats">
-    <div>筆<b id="rnd">1／7</b></div>
+    <div>筆<b id="rnd">1／8</b></div>
     <div>總分<b id="tot">0</b></div>
     <div id="bestBox">最高<b id="best">—</b></div>
   </div>
@@ -201,7 +201,7 @@ body.pk .stats{display:none}
 </style>
 <div class="ov" id="ov"><div class="card">
   <h2 id="ovT">完成</h2>
-  <div class="cap">七筆總分 · 滿分 700</div>
+  <div class="cap">八筆總分 · 滿分 800</div>
   <div class="big" id="ovS"></div>
   <img id="ovImg" alt="你畫的作品">
   <div class="hist" id="hist"></div>
@@ -264,7 +264,7 @@ body.pk .stats{display:none}
 
 <div class="ov" id="pkov"><div class="card pk-wide">
   <h2 id="pkT"></h2>
-  <div class="cap">七筆總分 · 滿分 700</div>
+  <div class="cap">八筆總分 · 滿分 800</div>
   <div class="duo">
     <div id="pkMe"><b id="pkMeN"></b><div class="big" id="pkMeS"></div><img id="pkMeImg" alt="你的作品"></div>
     <div id="pkOp"><b id="pkOpN"></b><div class="big" id="pkOpS"></div><img id="pkOpImg" alt="對手的作品"></div>
@@ -301,7 +301,7 @@ body.pk .stats{display:none}
 </style>
 <div class="ov" id="lbov"><div class="card lbc">
   <h2>排行榜</h2>
-  <div class="cap" id="lbCap">每個人的最高分 · 單人和雙人都算 · 滿分 700</div>
+  <div class="cap" id="lbCap">每個人的最高分 · 單人和雙人都算 · 滿分 800</div>
   <div class="lbtabs"><button id="tabDay" class="on">今日</button><button id="tabAll">總榜</button></div>
   <div class="lbbar"><span id="lbCount"></span><button id="lbMe" hidden>跳到我的名次</button></div>
   <ol id="lbList"></ol>
@@ -323,7 +323,7 @@ const P=[
  {n:'象牙黑',k:'PBk9',c:[30,28,30]}
 ];
 P.forEach(p=>p.l=p.c.map(Math.log));
-const R=7,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,DPR=Math.min(2,devicePixelRatio||1);
+const R=8,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,DPR=Math.min(2,devicePixelRatio||1);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 
 /* ---------- noise ---------- */
@@ -808,7 +808,7 @@ function lbPath(){return lbTab==='day'?'lbd/'+dayKey():'lb'}
 function openLB(){
  audio();sClick();$('lbov').classList.add('on');$('lbList').innerHTML='';$('lbMine').textContent='';$('lbCount').textContent='';$('lbMe').hidden=true;
  $('tabDay').classList.toggle('on',lbTab==='day');$('tabAll').classList.toggle('on',lbTab!=='day');
- $('lbCap').textContent=lbTab==='day'?'今天（台灣時間 0 點起）每個人的最高分 · 滿分 700':'每個人的最高分 · 單人和雙人都算 · 滿分 700';
+ $('lbCap').textContent=lbTab==='day'?'今天（台灣時間 0 點起）每個人的最高分 · 滿分 800':'每個人的最高分 · 單人和雙人都算 · 滿分 800';
  lbSt={path:lbPath(),rows:[],cur:null,end:false,busy:false,id:Math.random()};
  $('lbMsg').textContent='讀取中…';lbMore(true);
  const mine=nameKey(myName||$('nick').value||'');$('lbMe').hidden=!mine;
