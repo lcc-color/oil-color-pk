@@ -242,7 +242,7 @@ body.pk .stats{display:none}
 <div class="ov on" id="lobby"><div class="card lob">
   <h2>油畫調色</h2>
   <div class="cap">雙人對戰 · 同一個參考色，比誰調得準</div>
-  <div class="cap" id="lobMax">目前每局 8 筆 · 滿分 800 · 有人拿到滿分就再加一筆</div>
+  <div class="cap" id="lobMax">今天每局 8 筆 · 滿分 800</div>
   <label>你的暱稱（會顯示在排行榜，不能跟別人重複）<input id="nick" maxlength="10" placeholder="例如：小畫家" autocomplete="nickname"></label>
   <div id="lobMain">
     <button class="b pri" id="match">線上配對 · 隨機找對手</button>
@@ -685,14 +685,23 @@ let names=[];
 /* rounds per game is shared by everyone (cfg/rounds in the database); each time someone scores a perfect game it goes up by one */
 const ZH=['零','一','二','三','四','五','六','七','八','九','十'];
 const zh=n=>n<=10?ZH[n]:n<20?'十'+ZH[n-10]:n%10?ZH[n/10|0]+'十'+ZH[n%10]:ZH[n/10|0]+'十';
-let maxR=(()=>{try{return Math.max(8,+localStorage.getItem('oilMaxR')||8)}catch(e){return 8}})();
-function showMax(){$('lobMax').textContent=`目前每局 ${maxR} 筆 · 滿分 ${maxR*100} · 有人拿到滿分就再加一筆`}
-async function loadMax(){try{const v=await rget('cfg/rounds');if(typeof v==='number'&&v>=8){maxR=v;try{localStorage.setItem('oilMaxR',v)}catch(e){}}}catch(e){}showMax();return maxR}
-function setR(n){R=n;document.querySelectorAll('.capMax').forEach(e=>e.textContent=`${zh(n)}筆總分 · 滿分 ${n*100}`);
- $('lbCap').textContent=lbTab==='day'?`今天（台灣時間 0 點起）每個人的最高分`:`本週（每週一 0 點起）每個人的最高分`}
-/* called after a game: if it was perfect and played at the current length, raise the length for everyone (the database rule only lets it go up by exactly one) */
-async function maybeRaise(score,rounds){if(score<rounds*100)return false;
- try{const ok=await rput('cfg/rounds',rounds+1);await loadMax();return ok}catch(e){return false}}
+let maxR=(()=>{try{return Math.max(8,+localStorage.getItem('oilMaxR')||8)}catch(e){return 8}})(),cfg=null;
+/* shared daily length, stored as cfgd = {day, rounds, hit}: day = days since epoch in Taiwan time.
+   The first visitor of a new day rolls it over (rounds +1 if yesterday's hit was set); the database rule checks every step. */
+const dayNum=()=>Math.floor((Date.now()+8*36e5)/864e5);
+function showMax(){$('lobMax').textContent=cfg&&cfg.hit?`今天每局 ${maxR} 筆 · 滿分 ${maxR*100} · 今天已經有人打到滿分，明天起變成 ${maxR+1} 筆`:`今天每局 ${maxR} 筆 · 滿分 ${maxR*100} · 只要今天有人打到滿分，明天就多一筆`}
+async function loadMax(){
+ try{let c=await rget('cfgd');const d=dayNum();
+  if(!c||typeof c.rounds!=='number'){const n={day:d,rounds:8,hit:false};if(await rput('cfgd',n))c=n;else c=await rget('cfgd')}
+  else if(c.day<d){const n={day:d,rounds:c.rounds+(c.hit?1:0),hit:false};if(await rput('cfgd',n))c=n;else c=await rget('cfgd')}
+  if(c&&typeof c.rounds==='number'){cfg=c;maxR=c.rounds;try{localStorage.setItem('oilMaxR',maxR)}catch(e){}}}catch(e){}
+ showMax();return maxR}
+function setR(n){R=n;document.querySelectorAll('.capMax').forEach(e=>e.textContent=`${zh(n)}筆總分 · 滿分 ${n*100}`)}
+/* after a perfect game played at today's length: mark today as hit (2 = this player was first, 1 = someone already did) */
+async function maybeRaise(score,rounds){if(score<rounds*100)return 0;
+ await loadMax();if(!cfg||cfg.rounds!==rounds||cfg.day!==dayNum())return 0;if(cfg.hit)return 1;
+ const ok=await rput('cfgd/hit',true).catch(()=>false);await loadMax();return ok?2:(cfg&&cfg.hit?1:0)}
+const raiseMsg=(k,rr)=>k===2?`　🎉 你是今天第一個打到滿分的人！明天起每局變成 ${rr+1} 筆、滿分 ${(rr+1)*100}`:k===1?`　🎉 滿分！今天已經有人達成，明天起每局變成 ${rr+1} 筆`:'';
 function genAll(seed){
  const rnd=mul(seed),out=[],nm=[],picked=[];
  const kOf=r=>r.filter(x=>x).length;
@@ -948,7 +957,7 @@ function onRoom(D){
  if(D.state==='done')showFinal(me,op);
 }
 function showFinal(me,op){
- const a=sumRes(me),b=sumRes(op);if(!finalSnd){finalSnd=true;sFanfare(a>=b);$('pkLbNote').textContent=!(a>0)?'0 分不列入排行榜':myName?'送出分數到排行榜…':'';if(a>0){const rr=R;submitScore(a).then(async x=>{lbLine($('pkLbNote'),x,a);if(await maybeRaise(a,rr))$('pkLbNote').textContent+=`　🎉 你拿到滿分！從下一局起，所有人每局變成 ${rr+1} 筆`})}}
+ const a=sumRes(me),b=sumRes(op);if(!finalSnd){finalSnd=true;sFanfare(a>=b);$('pkLbNote').textContent=!(a>0)?'0 分不列入排行榜':myName?'送出分數到排行榜…':'';if(a>0){const rr=R;submitScore(a).then(async x=>{lbLine($('pkLbNote'),x,a);$('pkLbNote').textContent+=raiseMsg(await maybeRaise(a,rr),rr)})}}
  $('pkT').textContent=a>b?'你贏了！':a<b?'對手獲勝':'平手';
  $('pkMeN').textContent=me.name||'你';$('pkMeS').textContent=a;$('pkOpN').textContent=op?op.name:'對手';$('pkOpS').textContent=b;
  $('pkMe').className=a>b?'win':'';$('pkOp').className=b>a?'win':'';
@@ -1009,7 +1018,7 @@ function finish(){
  const sc=total;if(!(sc>0)){$('lbNote').textContent='0 分不列入排行榜'}
  else if(netBusy||!myName){$('lbNote').textContent='暱稱沒有登記成功（線上人數太多或暱稱已被使用），這局沒有登上排行榜'}
  else{$('lbNote').textContent='送出分數到排行榜…';const rr=R;submitScore(sc).then(async x=>{lbLine($('lbNote'),x,sc);if(!x)$('lbNote').textContent='網路不穩，這局沒有登上排行榜，請稍後再試';
-  if(await maybeRaise(sc,rr))$('lbNote').textContent+=`　🎉 你拿到滿分！從下一局起，所有人每局變成 ${rr+1} 筆`})}
+  $('lbNote').textContent+=raiseMsg(await maybeRaise(sc,rr),rr)})}
 }
 /* keep the page from zooming: double taps on the tubes and pinches would otherwise zoom and make stirring pan the page */
 ['gesturestart','gesturechange'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
