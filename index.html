@@ -201,7 +201,7 @@ body.pk .stats{display:none}
 </style>
 <div class="ov" id="ov"><div class="card">
   <h2 id="ovT">完成</h2>
-  <div class="cap">八筆總分 · 滿分 800</div>
+  <div class="cap capMax">八筆總分 · 滿分 800</div>
   <div class="big" id="ovS"></div>
   <img id="ovImg" alt="你畫的作品">
   <div class="hist" id="hist"></div>
@@ -242,6 +242,7 @@ body.pk .stats{display:none}
 <div class="ov on" id="lobby"><div class="card lob">
   <h2>油畫調色</h2>
   <div class="cap">雙人對戰 · 同一個參考色，比誰調得準</div>
+  <div class="cap" id="lobMax">目前每局 8 筆 · 滿分 800 · 有人拿到滿分就再加一筆</div>
   <label>你的暱稱（會顯示在排行榜，不能跟別人重複）<input id="nick" maxlength="10" placeholder="例如：小畫家" autocomplete="nickname"></label>
   <div id="lobMain">
     <button class="b pri" id="match">線上配對 · 隨機找對手</button>
@@ -264,7 +265,7 @@ body.pk .stats{display:none}
 
 <div class="ov" id="pkov"><div class="card pk-wide">
   <h2 id="pkT"></h2>
-  <div class="cap">八筆總分 · 滿分 800</div>
+  <div class="cap capMax">八筆總分 · 滿分 800</div>
   <div class="duo">
     <div id="pkMe"><b id="pkMeN"></b><div class="big" id="pkMeS"></div><img id="pkMeImg" alt="你的作品"></div>
     <div id="pkOp"><b id="pkOpN"></b><div class="big" id="pkOpS"></div><img id="pkOpImg" alt="對手的作品"></div>
@@ -323,7 +324,7 @@ const P=[
  {n:'象牙黑',k:'PBk9',c:[30,28,30]}
 ];
 P.forEach(p=>p.l=p.c.map(Math.log));
-const R=8,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,DPR=Math.min(2,devicePixelRatio||1);
+let R=8;const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,DPR=Math.min(2,devicePixelRatio||1);
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 
 /* ---------- noise ---------- */
@@ -681,11 +682,23 @@ const POOL=[["磚紅",[0,3,1,3,0,0,1]],["梅紫",[3,0,0,4,0,0,2]],["灰綠",[2,2
 // 99 named target colours; every recipe uses only the 7 tubes, so each one can be mixed exactly.
 // Rounds 1–2 draw two-paint recipes, round 3 up to three, rounds 4–5 three or four. Colours in one game are kept far apart.
 let names=[];
+/* rounds per game is shared by everyone (cfg/rounds in the database); each time someone scores a perfect game it goes up by one */
+const ZH=['零','一','二','三','四','五','六','七','八','九','十'];
+const zh=n=>n<=10?ZH[n]:n<20?'十'+ZH[n-10]:n%10?ZH[n/10|0]+'十'+ZH[n%10]:ZH[n/10|0]+'十';
+let maxR=(()=>{try{return Math.max(8,+localStorage.getItem('oilMaxR')||8)}catch(e){return 8}})();
+function showMax(){$('lobMax').textContent=`目前每局 ${maxR} 筆 · 滿分 ${maxR*100} · 有人拿到滿分就再加一筆`}
+async function loadMax(){try{const v=await rget('cfg/rounds');if(typeof v==='number'&&v>=8){maxR=v;try{localStorage.setItem('oilMaxR',v)}catch(e){}}}catch(e){}showMax();return maxR}
+function setR(n){R=n;document.querySelectorAll('.capMax').forEach(e=>e.textContent=`${zh(n)}筆總分 · 滿分 ${n*100}`);
+ $('lbCap').textContent=lbTab==='day'?`今天（台灣時間 0 點起）每個人的最高分`:`本週（每週一 0 點起）每個人的最高分`}
+/* called after a game: if it was perfect and played at the current length, raise the length for everyone (the database rule only lets it go up by exactly one) */
+async function maybeRaise(score,rounds){if(score<rounds*100)return false;
+ try{const ok=await rput('cfg/rounds',rounds+1);await loadMax();return ok}catch(e){return false}}
 function genAll(seed){
  const rnd=mul(seed),out=[],nm=[],picked=[];
  const kOf=r=>r.filter(x=>x).length;
  for(let r=1;r<=R;r++){
-  const cands=POOL.filter(([n,rec])=>{const k=kOf(rec);return(r<=2?k===2:r<=4?k<=3&&k>=2:k>=3)&&!picked.includes(n)});
+  let cands=POOL.filter(([n,rec])=>{const k=kOf(rec);return(r<=2?k===2:r<=4?k<=3&&k>=2:k>=3)&&!picked.includes(n)});
+  if(!cands.length)cands.push(...POOL.filter(([n])=>!picked.includes(n)));if(!cands.length)cands.push(...POOL);
   let cand=null;
   for(let tr=0;tr<60;tr++){const c=cands[Math.floor(rnd()*cands.length)];const L=lab(mixCounts(c[1]));
    if(tr<50&&out.some(o=>{const q=lab(o);return Math.hypot(q[0]-L[0],q[1]-L[1],q[2]-L[2])<28}))continue;cand=c;break}
@@ -706,9 +719,9 @@ function ui(){
 const tip='<p>拌得越勻，筆觸越乾淨、分數越高。</p>';
 function begin(){if(round>1||mode==='pk')sNext();pal.clear();cnt=P.map(()=>0);done=false;submitted=false;unif=0;target=targets[round-1];targetLab=lab(target);paintChip(target);$('tName').textContent=names[round-1]||'參考色';qPal();
  $('res').innerHTML=mode==='pk'?'<p>同一個參考色，時間到會自動下筆。</p>':tip;ui()}
-function newGame(seed){round=1;total=0;hist=[];targets=genAll(seed);art.clear();qArt();
+function newGame(seed,rounds){setR(rounds||maxR);round=1;total=0;hist=[];targets=genAll(seed);art.clear();qArt();
  ['ov','pkov','lobby'].forEach(k=>$(k).classList.remove('on'));begin()}
-function startSolo(){mode='solo';document.body.classList.remove('pk');$('vs').hidden=true;$('bestBox').hidden=false;newGame(Math.random()*1e9|0)}
+function startSolo(){mode='solo';document.body.classList.remove('pk');$('vs').hidden=true;$('bestBox').hidden=false;newGame(Math.random()*1e9|0,maxR);loadMax()}
 
 /* ---------- submit a stroke ---------- */
 function submit(){
@@ -768,7 +781,7 @@ const sumRes=p=>Object.values((p&&p.res)||{}).reduce((a,r)=>a+((r&&r.s)||0),0);
 function pushDrops(){if(mode==='pk'&&ref)ref.child(`players/${uid}/drops`).set(drops())}
 const lobErr=t=>{$('lobErr').textContent=t||''};
 function getNick(){const n=$('nick').value.trim();if(!n){lobErr('先輸入暱稱');$('nick').focus();return null}try{localStorage.setItem('oilNick',n)}catch(e){}return n.slice(0,10)}
-function showLobby(wait){$('lobby').classList.add('on');$('lobMain').hidden=!!wait;$('lobWait').hidden=!wait;
+function showLobby(wait){loadMax();$('lobby').classList.add('on');$('lobMain').hidden=!!wait;$('lobWait').hidden=!wait;
  $('cfgNote').hidden=true;lobErr('')}
 
 /* ---------- nickname (unique) + leaderboard ---------- */
@@ -809,7 +822,7 @@ function lbPath(){return lbTab==='day'?'lbd/'+dayKey():'lbw/'+weekKey()}
 function openLB(){
  audio();sClick();$('lbov').classList.add('on');$('lbList').innerHTML='';$('lbMine').textContent='';$('lbCount').textContent='';$('lbMe').hidden=true;
  $('tabDay').classList.toggle('on',lbTab==='day');$('tabAll').classList.toggle('on',lbTab!=='day');
- $('lbCap').textContent=lbTab==='day'?'今天（台灣時間 0 點起）每個人的最高分 · 滿分 800':'本週（每週一 0 點起）每個人的最高分 · 滿分 800';
+ $('lbCap').textContent=lbTab==='day'?'今天（台灣時間 0 點起）每個人的最高分':'本週（每週一 0 點起）每個人的最高分';
  lbSt={path:lbPath(),rows:[],cur:null,end:false,busy:false,id:Math.random()};
  $('lbMsg').textContent='讀取中…';lbMore(true);
  const mine=nameKey(myName||$('nick').value||'');$('lbMe').hidden=!mine;
@@ -849,7 +862,7 @@ $('lbMe').onclick=async()=>{sClick();const el=$('lbList').querySelector('li.me')
 function closeLB(){sClick();$('lbov').classList.remove('on');lbSt=null}
 
 async function newCode(){let c,tries=0;do{c=String(1000+Math.floor(Math.random()*9000));tries++}while((await tmo(fdb.ref('rooms/'+c).get())).exists()&&tries<8);return c}
-async function makeRoom(c,name,mm){await tmo(fdb.ref('rooms/'+c).set({host:uid,seed:Math.random()*1e9|0,state:'waiting',round:0,created:TS(),mm:!!mm,players:{[uid]:{name,online:true,drops:0}}}))}
+async function makeRoom(c,name,mm){await tmo(fdb.ref('rooms/'+c).set({host:uid,seed:Math.random()*1e9|0,rounds:maxR,state:'waiting',round:0,created:TS(),mm:!!mm,players:{[uid]:{name,online:true,drops:0}}}))}
 async function createRoom(){
  if(!await needNet())return;
  const name=await getNickChecked();if(!name)return;lobErr('建立中…');
@@ -916,7 +929,7 @@ function onRoom(D){
   return}
  if(D.state==='playing'&&D.round&&(D.seed!==curSeed||D.round!==cur)){
   mode='pk';document.body.classList.add('pk');$('vs').hidden=false;$('bestBox').hidden=true;
-  if(D.seed!==curSeed||D.round===1){curSeed=D.seed;shown={};finalSnd=false;cur=1;newGame(D.seed)}
+  if(D.seed!==curSeed||D.round===1){curSeed=D.seed;shown={};finalSnd=false;cur=1;newGame(D.seed,D.rounds||8)}
   else{cur=D.round;round=D.round;begin()}
  }
  if(D.round===cur&&D.roundStart)roundStart=D.roundStart;
@@ -935,7 +948,7 @@ function onRoom(D){
  if(D.state==='done')showFinal(me,op);
 }
 function showFinal(me,op){
- const a=sumRes(me),b=sumRes(op);if(!finalSnd){finalSnd=true;sFanfare(a>=b);$('pkLbNote').textContent=!(a>0)?'0 分不列入排行榜':myName?'送出分數到排行榜…':'';if(a>0)submitScore(a).then(x=>lbLine($('pkLbNote'),x,a))}
+ const a=sumRes(me),b=sumRes(op);if(!finalSnd){finalSnd=true;sFanfare(a>=b);$('pkLbNote').textContent=!(a>0)?'0 分不列入排行榜':myName?'送出分數到排行榜…':'';if(a>0){const rr=R;submitScore(a).then(async x=>{lbLine($('pkLbNote'),x,a);if(await maybeRaise(a,rr))$('pkLbNote').textContent+=`　🎉 你拿到滿分！從下一局起，所有人每局變成 ${rr+1} 筆`})}}
  $('pkT').textContent=a>b?'你贏了！':a<b?'對手獲勝':'平手';
  $('pkMeN').textContent=me.name||'你';$('pkMeS').textContent=a;$('pkOpN').textContent=op?op.name:'對手';$('pkOpS').textContent=b;
  $('pkMe').className=a>b?'win':'';$('pkOp').className=b>a?'win':'';
@@ -949,7 +962,7 @@ function showFinal(me,op){
 function rematch(){
  if(!ref||!room)return;const ps=room.players||{},oid=Object.keys(ps).find(k=>k!==uid);
  if(!oid||ps[oid].online===false){$('pkErr').textContent='對手已離開房間';return}
- const u={seed:Math.random()*1e9|0,state:'playing',round:1,roundStart:TS()};
+ const u={seed:Math.random()*1e9|0,rounds:maxR,state:'playing',round:1,roundStart:TS()};
  for(const k of [uid,oid]){u[`players/${k}/res`]=null;u[`players/${k}/img`]=null;u[`players/${k}/drops`]=0}
  ref.update(u);
 }
@@ -995,7 +1008,8 @@ function finish(){
  $('ov').classList.add('on');ui();
  const sc=total;if(!(sc>0)){$('lbNote').textContent='0 分不列入排行榜'}
  else if(netBusy||!myName){$('lbNote').textContent='暱稱沒有登記成功（線上人數太多或暱稱已被使用），這局沒有登上排行榜'}
- else{$('lbNote').textContent='送出分數到排行榜…';submitScore(sc).then(x=>{lbLine($('lbNote'),x,sc);if(!x)$('lbNote').textContent='網路不穩，這局沒有登上排行榜，請稍後再試'})}
+ else{$('lbNote').textContent='送出分數到排行榜…';const rr=R;submitScore(sc).then(async x=>{lbLine($('lbNote'),x,sc);if(!x)$('lbNote').textContent='網路不穩，這局沒有登上排行榜，請稍後再試';
+  if(await maybeRaise(sc,rr))$('lbNote').textContent+=`　🎉 你拿到滿分！從下一局起，所有人每局變成 ${rr+1} 筆`})}
 }
 /* keep the page from zooming: double taps on the tubes and pinches would otherwise zoom and make stirring pan the page */
 ['gesturestart','gesturechange'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
@@ -1025,7 +1039,7 @@ $('leave1').onclick=()=>{sClick();leave()};
 $('pkLeave').onclick=goHome;
 $('pkAgain').onclick=()=>{sClick();rematch()};
 try{$('nick').value=localStorage.getItem('oilNick')||''}catch(e){}
-mode='solo';targets=genAll(Math.random()*1e9|0);round=1;total=0;hist=[];begin();
+showMax();setR(maxR);mode='solo';targets=genAll(Math.random()*1e9|0);round=1;total=0;hist=[];begin();loadMax();
 showLobby(false);
 }
 </script>
